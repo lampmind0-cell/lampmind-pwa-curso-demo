@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lista de Tarefas</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#0b6b68">
+<link rel="icon" type="image/png" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<meta name="claude:search" content="Lista de tarefas simples em português para iniciantes. Permite adicionar, concluir, apagar e filtrar tarefas, guardadas no navegador.">
+<style>
+  :root {
+    color-scheme: light;
+    --fundo: #eef3f2; --folha: #ffffff; --texto: #14282b; --suave: #536b6e;
+    --linha: #c9d8d6; --accao: #0b6b68; --sobre-accao: #ffffff; --perigo: #a12b25;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --fundo: #0f1c1e; --folha: #172a2d; --texto: #e7f1ef; --suave: #a3bbbb;
+      --linha: #325054; --accao: #5fd0c5; --sobre-accao: #062a29; --perigo: #ff9d94;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --fundo: #0f1c1e; --folha: #172a2d; --texto: #e7f1ef; --suave: #a3bbbb;
+    --linha: #325054; --accao: #5fd0c5; --sobre-accao: #062a29; --perigo: #ff9d94;
+  }
+  :root {
+    box-sizing: border-box;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  *, *::before, *::after { box-sizing: inherit; }
+  body { margin: 0; background: var(--fundo); color: var(--texto); font: 1rem/1.5 system-ui, sans-serif; }
+  main {
+    width: min(100% - 2rem, 36rem); margin: 2rem auto; padding: 1.5rem;
+    background: var(--folha); border-top: .4rem solid var(--accao); border-radius: .5rem;
+  }
+  h1 { margin: 0; font-size: 1.8rem; }
+  p { color: var(--suave); }
+  label[for="nova"] { display: block; font-weight: 600; margin-bottom: .3rem; }
+  .linha { display: flex; flex-wrap: wrap; gap: .5rem; }
+  input[type="text"], button { font: inherit; min-height: 2.75rem; border-radius: .4rem; border: 1px solid var(--linha); }
+  input[type="text"] { flex: 1 1 12rem; padding: 0 .75rem; background: var(--folha); color: var(--texto); border-color: var(--suave); }
+  button { padding: 0 1rem; background: transparent; color: var(--texto); cursor: pointer; }
+  .principal, [aria-pressed="true"] { background: var(--accao); color: var(--sobre-accao); border-color: var(--accao); font-weight: 600; }
+  :focus-visible { outline: 3px solid var(--accao); outline-offset: 2px; }
+  .filtros { margin-top: 1.25rem; }
+  ul { list-style: none; margin: 1rem 0 0; padding: 0; }
+  li { display: flex; align-items: center; gap: .75rem; padding: .6rem 0; border-bottom: 1px solid var(--linha); }
+  li label { display: flex; align-items: center; gap: .75rem; flex: 1; min-width: 0; min-height: 2.75rem; cursor: pointer; }
+  li input { width: 1.3rem; height: 1.3rem; flex: none; accent-color: var(--accao); }
+  li span { overflow-wrap: anywhere; }
+  li input:checked + span { text-decoration: line-through; color: var(--suave); }
+  .apagar { color: var(--perigo); }
+  #aviso { color: var(--perigo); }
+  #instalar { margin-bottom: 1rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Lista de Tarefas</h1>
+  <p>Anote o que tem de fazer e assinale o que já concluiu.</p>
+
+  <button type="button" id="instalar" class="principal" hidden>Instalar aplicação</button>
+
+  <form id="formulario">
+    <label for="nova">Nova tarefa</label>
+    <div class="linha">
+      <input type="text" id="nova" maxlength="200" autocomplete="off" required>
+      <button type="submit" class="principal">Adicionar</button>
+    </div>
+  </form>
+
+  <div class="linha filtros" role="group" aria-label="Filtrar tarefas">
+    <button type="button" data-filtro="todas" aria-pressed="true">Todas</button>
+    <button type="button" data-filtro="pendentes" aria-pressed="false">Pendentes</button>
+    <button type="button" data-filtro="concluidas" aria-pressed="false">Concluídas</button>
+  </div>
+
+  <ul id="lista"></ul>
+  <p id="vazio"></p>
+  <p id="contador" role="status"></p>
+  <p id="aviso" role="alert"></p>
+</main>
+
+<script>
+  "use strict";
+
+  // 1. Elementos da página e estado da aplicação
+  const CHAVE = "lampmind-pwa-curso-demo:lista-de-tarefas";
+  const formulario = document.getElementById("formulario");
+  const campo = document.getElementById("nova");
+  const lista = document.getElementById("lista");
+  const vazio = document.getElementById("vazio");
+  const contador = document.getElementById("contador");
+  const aviso = document.getElementById("aviso");
+  const botoesFiltro = document.querySelectorAll("[data-filtro]");
+
+  let tarefas = carregar();   // cada tarefa: { id, texto, concluida }
+  let filtro = "todas";
+
+  // 2. Ler e guardar no localStorage (pode falhar, por isso usamos try/catch)
+  function carregar() {
+    try {
+      const dados = JSON.parse(localStorage.getItem(CHAVE) || "[]");
+      if (!Array.isArray(dados)) return [];
+      // Aceita apenas tarefas com o formato esperado
+      return dados.filter(t => t && typeof t.id === "string" && typeof t.texto === "string");
+    } catch (erro) {
+      return [];
+    }
+  }
+
+  function guardar() {
+    try {
+      localStorage.setItem(CHAVE, JSON.stringify(tarefas));
+      aviso.textContent = "";
+    } catch (erro) {
+      aviso.textContent = "Não foi possível guardar. As alterações perdem-se ao fechar a página.";
+    }
+  }
+
+  // 3. Desenhar a lista no ecrã
+  function mostrar() {
+    const visiveis = tarefas.filter(t =>
+      filtro === "todas" || (filtro === "concluidas" ? t.concluida : !t.concluida)
+    );
+    lista.textContent = "";
+
+    for (const tarefa of visiveis) {
+      const item = document.createElement("li");
+      const rotulo = document.createElement("label");
+      const caixa = document.createElement("input");
+      const texto = document.createElement("span");
+      const apagar = document.createElement("button");
+
+      caixa.type = "checkbox";
+      caixa.checked = Boolean(tarefa.concluida);
+      caixa.dataset.id = tarefa.id;
+      caixa.addEventListener("change", () => alternar(tarefa.id));
+
+      // textContent mostra o texto tal como é, sem o interpretar como HTML
+      texto.textContent = tarefa.texto;
+
+      apagar.type = "button";
+      apagar.className = "apagar";
+      apagar.textContent = "Apagar";
+      apagar.setAttribute("aria-label", "Apagar tarefa: " + tarefa.texto);
+      apagar.addEventListener("click", () => remover(tarefa.id));
+
+      rotulo.append(caixa, texto);
+      item.append(rotulo, apagar);
+      lista.append(item);
+    }
+
+    vazio.textContent = visiveis.length ? "" :
+      tarefas.length ? "Não há tarefas neste filtro." : "Ainda não há tarefas. Adicione a primeira acima.";
+
+    const pendentes = tarefas.filter(t => !t.concluida).length;
+    contador.textContent = "Total: " + tarefas.length + ". Pendentes: " + pendentes + ".";
+  }
+
+  // 4. Acções
+  function alternar(id) {
+    const tarefa = tarefas.find(t => t.id === id);
+    tarefa.concluida = !tarefa.concluida;
+    guardar();
+    mostrar();
+    // Mantém o foco na mesma tarefa (útil para quem usa o teclado)
+    const caixa = [...lista.querySelectorAll("input")].find(c => c.dataset.id === id);
+    (caixa || document.querySelector('[aria-pressed="true"]')).focus();
+  }
+
+  function remover(id) {
+    tarefas = tarefas.filter(t => t.id !== id);
+    guardar();
+    mostrar();
+    campo.focus();
+  }
+
+  formulario.addEventListener("submit", evento => {
+    evento.preventDefault();   // impede o recarregamento da página
+    const texto = campo.value.trim();
+    if (!texto) return;
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2);
+    tarefas.push({ id, texto, concluida: false });
+    guardar();
+    campo.value = "";
+    // Uma tarefa nova está pendente: sai do filtro "concluídas" para a ver
+    if (filtro === "concluidas") escolherFiltro("todas");
+    else mostrar();
+    campo.focus();
+  });
+
+  function escolherFiltro(novo) {
+    filtro = novo;
+    botoesFiltro.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.filtro === novo)));
+    mostrar();
+  }
+
+  botoesFiltro.forEach(b => b.addEventListener("click", () => escolherFiltro(b.dataset.filtro)));
+
+  mostrar();
+
+  // 5. PWA: registar o service worker (funciona em https ou localhost)
+  if ("serviceWorker" in navigator && window.isSecureContext) {
+    navigator.serviceWorker.register("./sw.js", { scope: "./" })
+      .catch(() => { aviso.textContent = "Não foi possível activar o modo offline."; });
+  }
+
+  // 6. Botão de instalação: só aparece se o navegador o permitir
+  const instalar = document.getElementById("instalar");
+  let pedido = null;
+
+  window.addEventListener("beforeinstallprompt", evento => {
+    evento.preventDefault();
+    pedido = evento;
+    instalar.hidden = false;
+  });
+
+  instalar.addEventListener("click", async () => {
+    if (!pedido) return;
+    const actual = pedido;
+    pedido = null;             // cada pedido só pode ser usado uma vez
+    instalar.hidden = true;
+    await actual.prompt();
+    campo.focus();
+  });
+
+  window.addEventListener("appinstalled", () => {
+    pedido = null;
+    instalar.hidden = true;
+  });
+</script>
+</body>
+</html>
